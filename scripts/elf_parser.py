@@ -1,25 +1,20 @@
 #!/usr/bin/env python3
-"""Small, dependency-free ELF32/ELF64 (little-endian) parser.
+"""Small, dependency-free ELF32/ELF64 (little-endian) parser for this analysis.
 
-Reads caller-supplied files only. It parses ELF headers, program and section
-headers, PT_DYNAMIC/DT_* entries, DT_NEEDED/SONAME, and .dynsym.
+Only reads caller-supplied in-workspace files. It parses headers, program and
+section headers, PT_DYNAMIC/DT_* entries, DT_NEEDED/SONAME, and .dynsym.
 """
 from __future__ import annotations
-
-import struct
 from pathlib import Path
+import struct
 
 ET = {0: "NONE", 1: "REL", 2: "EXEC", 3: "DYN", 4: "CORE"}
 EM = {3: "x86", 8: "MIPS", 20: "PPC", 40: "ARM", 62: "x86-64", 183: "AArch64"}
-PT = {
-    0: "NULL", 1: "LOAD", 2: "DYNAMIC", 3: "INTERP", 4: "NOTE", 6: "PHDR",
-    7: "TLS", 0x6474e550: "GNU_EH_FRAME", 0x6474e551: "GNU_STACK",
-    0x6474e552: "GNU_RELRO", 0x70000001: "ARM_EXIDX",
-}
-STT = {
-    0: "NOTYPE", 1: "OBJECT", 2: "FUNC", 3: "SECTION", 4: "FILE",
-    5: "COMMON", 6: "TLS", 10: "IFUNC",
-}
+PT = {0: "NULL", 1: "LOAD", 2: "DYNAMIC", 3: "INTERP", 4: "NOTE", 6: "PHDR",
+      7: "TLS", 0x6474e550: "GNU_EH_FRAME", 0x6474e551: "GNU_STACK",
+      0x6474e552: "GNU_RELRO", 0x70000001: "ARM_EXIDX"}
+STT = {0: "NOTYPE", 1: "OBJECT", 2: "FUNC", 3: "SECTION", 4: "FILE", 5: "COMMON",
+       6: "TLS", 10: "IFUNC"}
 STB = {0: "LOCAL", 1: "GLOBAL", 2: "WEAK", 10: "UNIQUE"}
 
 DT_NEEDED, DT_STRTAB, DT_SYMTAB, DT_STRSZ, DT_SYMENT = 1, 5, 6, 10, 11
@@ -28,10 +23,8 @@ DT_HASH, DT_GNU_HASH = 4, 0x6FFFFEF5
 DT_VERSYM, DT_VERDEF, DT_VERDEFNUM = 0x6FFFFFF0, 0x6FFFFFFC, 0x6FFFFFFD
 DT_VERNEED, DT_VERNEEDNUM = 0x6FFFFFFE, 0x6FFFFFFF
 
-
 class ELFError(Exception):
     pass
-
 
 class ELF:
     def __init__(self, path: Path):
@@ -49,34 +42,25 @@ class ELF:
         try:
             return struct.unpack_from(fmt, self.data, off)
         except struct.error as exc:
-            raise ELFError(
-                f"{self.path}: truncated at {off:#x}: {exc}"
-            ) from exc
+            raise ELFError(f"{self.path}: truncated at {off:#x}: {exc}") from exc
 
     def _parse_header(self):
         if self.size < 16 or self.data[:4] != b"\x7fELF":
             raise ELFError(f"{self.path}: not an ELF")
         self.ei_class, self.ei_data = self.data[4], self.data[5]
         if self.ei_class not in (1, 2) or self.ei_data != 1:
-            raise ELFError(
-                f"{self.path}: unsupported ELF class/data "
-                f"{self.ei_class}/{self.ei_data}"
-            )
+            raise ELFError(f"{self.path}: unsupported ELF class/data {self.ei_class}/{self.ei_data}")
         self.bits = 32 if self.ei_class == 1 else 64
         if self.bits == 32:
             (_, self.e_type, self.e_machine, self.e_version, self.e_entry,
              self.e_phoff, self.e_shoff, self.e_flags, self.e_ehsize,
              self.e_phentsize, self.e_phnum, self.e_shentsize,
-             self.e_shnum, self.e_shstrndx) = self._unpack(
-                "<16sHHIIIIIHHHHHH", 0
-            )
+             self.e_shnum, self.e_shstrndx) = self._unpack("<16sHHIIIIIHHHHHH", 0)
         else:
             (_, self.e_type, self.e_machine, self.e_version, self.e_entry,
              self.e_phoff, self.e_shoff, self.e_flags, self.e_ehsize,
              self.e_phentsize, self.e_phnum, self.e_shentsize,
-             self.e_shnum, self.e_shstrndx) = self._unpack(
-                "<16sHHIQQQIHHHHHH", 0
-            )
+             self.e_shnum, self.e_shstrndx) = self._unpack("<16sHHIQQQIHHHHHH", 0)
 
     def _parse_program_headers(self):
         self.phdrs = []
@@ -85,16 +69,12 @@ class ELF:
         for i in range(self.e_phnum):
             off = self.e_phoff + i * self.e_phentsize
             if self.bits == 32:
-                (p_type, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz,
-                 p_flags, p_align) = self._unpack("<IIIIIIII", off)
+                p_type, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags, p_align = self._unpack("<IIIIIIII", off)
             else:
-                (p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz,
-                 p_memsz, p_align) = self._unpack("<IIQQQQQQ", off)
-            self.phdrs.append({
-                "type": p_type, "offset": p_offset, "vaddr": p_vaddr,
-                "filesz": p_filesz, "memsz": p_memsz, "flags": p_flags,
-                "align": p_align,
-            })
+                p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = self._unpack("<IIQQQQQQ", off)
+            self.phdrs.append({"type": p_type, "offset": p_offset, "vaddr": p_vaddr,
+                               "filesz": p_filesz, "memsz": p_memsz, "flags": p_flags,
+                               "align": p_align})
 
     def _parse_section_headers(self):
         self.sections = []
@@ -107,17 +87,12 @@ class ELF:
                 vals = self._unpack("<IIIIIIIIII", off)
             else:
                 vals = self._unpack("<IIQQQQIIQQ", off)
-            keys = (
-                "name_off", "type", "flags", "addr", "offset", "size",
-                "link", "info", "addralign", "entsize",
-            )
+            keys = ("name_off", "type", "flags", "addr", "offset", "size", "link", "info", "addralign", "entsize")
             sec = dict(zip(keys, vals))
             self.sections.append(sec)
         if 0 <= self.e_shstrndx < len(self.sections):
             strsec = self.sections[self.e_shstrndx]
-            raw = self.data[
-                strsec["offset"]:strsec["offset"] + strsec["size"]
-            ]
+            raw = self.data[strsec["offset"]:strsec["offset"] + strsec["size"]]
             for sec in self.sections:
                 sec["name"] = cstr(raw, sec["name_off"])
                 if sec["name"]:
@@ -130,9 +105,7 @@ class ELF:
         for ph in self.phdrs:
             if ph["type"] == 1 and ph["vaddr"] <= addr < ph["vaddr"] + ph["filesz"]:
                 return ph["offset"] + addr - ph["vaddr"]
-        raise ELFError(
-            f"{self.path}: virtual address {addr:#x} not in a PT_LOAD"
-        )
+        raise ELFError(f"{self.path}: virtual address {addr:#x} not in a PT_LOAD")
 
     def _parse_dynamic(self):
         self.dynamic = []
@@ -174,9 +147,7 @@ class ELF:
 
     @property
     def needed(self):
-        return [
-            self.dynstr(v) for v in self.dynamic_tags.get(DT_NEEDED, [])
-        ]
+        return [self.dynstr(v) for v in self.dynamic_tags.get(DT_NEEDED, [])]
 
     @property
     def soname(self):
@@ -204,34 +175,28 @@ class ELF:
             count = None
             hp = self.dval(DT_HASH)
             if hp is not None:
-                count = struct.unpack_from(
-                    "<I", self.data, self.vaddr_offset(hp) + 4
-                )[0]
+                count = struct.unpack_from("<I", self.data, self.vaddr_offset(hp) + 4)[0]
             if count is None:
                 return
             size = count * entsize
         for off in range(start, start + size, entsize):
             if self.bits == 32:
-                (st_name, st_value, st_size, st_info, st_other,
-                 st_shndx) = self._unpack("<IIIBBH", off)
+                st_name, st_value, st_size, st_info, st_other, st_shndx = self._unpack("<IIIBBH", off)
             else:
-                (st_name, st_info, st_other, st_shndx, st_value,
-                 st_size) = self._unpack("<IBBHQQ", off)
+                st_name, st_info, st_other, st_shndx, st_value, st_size = self._unpack("<IBBHQQ", off)
             name = self.dynstr(st_name)
             bind, typ = st_info >> 4, st_info & 0xF
-            self.symbols.append({
-                "name": name, "value": st_value, "size": st_size,
-                "bind": bind, "type": typ, "other": st_other,
-                "shndx": st_shndx, "version": None,
-            })
+            self.symbols.append({"name": name, "value": st_value, "size": st_size,
+                                 "bind": bind, "type": typ, "other": st_other,
+                                 "shndx": st_shndx, "version": None})
         self.symbol_by_name = {}
         for sym in self.symbols:
             if sym["name"]:
                 self.symbol_by_name.setdefault(sym["name"], []).append(sym)
 
     def _parse_versions(self):
-        # Version indexes in .gnu.version refer to VERNEED (imports) or
-        # VERDEF (exports). Record import requirements here.
+        # Version indexes in .gnu.version refer to VERNEED (imports) or VERDEF (exports).
+        # We record import version requirements; unversioned binaries simply have none.
         versym_ptr = self.dval(DT_VERSYM)
         if versym_ptr is None or not self.symbols:
             return
@@ -243,16 +208,12 @@ class ELF:
         if vn_ptr is not None:
             off = self.vaddr_offset(vn_ptr)
             for _ in range(vn_num):
-                (vn_version, vn_cnt, vn_file, vn_aux,
-                 vn_next) = self._unpack("<HHIII", off)
+                vn_version, vn_cnt, vn_file, vn_aux, vn_next = self._unpack("<HHIII", off)
                 lib = self.dynstr(vn_file)
                 aoff = off + vn_aux
                 for _ in range(vn_cnt):
-                    (vna_hash, vna_flags, vna_other, vna_name,
-                     vna_next) = self._unpack("<IHHII", aoff)
-                    id_to_ver[vna_other & 0x7FFF] = (
-                        lib, self.dynstr(vna_name)
-                    )
+                    vna_hash, vna_flags, vna_other, vna_name, vna_next = self._unpack("<IHHII", aoff)
+                    id_to_ver[vna_other & 0x7FFF] = (lib, self.dynstr(vna_name))
                     if not vna_next:
                         break
                     aoff += vna_next
@@ -265,10 +226,7 @@ class ELF:
 
     @property
     def imports(self):
-        return {
-            s["name"] for s in self.symbols
-            if s["name"] and s["shndx"] == 0
-        }
+        return {s["name"] for s in self.symbols if s["name"] and s["shndx"] == 0}
 
     @property
     def exports(self):
@@ -280,18 +238,12 @@ class ELF:
 
     def summary(self):
         return {
-            "bits": self.bits,
-            "type": ET.get(self.e_type, str(self.e_type)),
-            "machine": EM.get(self.e_machine, str(self.e_machine)),
-            "flags": self.e_flags,
-            "soname": self.soname,
-            "needed": self.needed,
-            "rpath": self.rpath,
-            "symbols": len(self.symbols),
-            "imports": len(self.imports),
+            "bits": self.bits, "type": ET.get(self.e_type, str(self.e_type)),
+            "machine": EM.get(self.e_machine, str(self.e_machine)), "flags": self.e_flags,
+            "soname": self.soname, "needed": self.needed, "rpath": self.rpath,
+            "symbols": len(self.symbols), "imports": len(self.imports),
             "exports": len(self.exports),
         }
-
 
 def cstr(raw: bytes, off: int):
     if off < 0 or off >= len(raw):
